@@ -5,22 +5,47 @@ export async function POST(request) {
   try {
     const authHeader = request.headers.get("Authorization");
     console.log("Frontend upload API route hit");
-    const formData = await request.formData();
-    console.log("Formdata received, forwarding to backend...");
 
-    // Forward the request to the backend server
+    // Parse the incoming FormData
+    const incomingFormData = await request.formData();
+    const file = incomingFormData.get("file") || incomingFormData.get("image");
+
+    if (!file) {
+      return Response.json(
+        { message: "No file provided in the request" },
+        { status: 400 }
+      );
+    }
+
+    // Rebuild FormData with the file as a proper Blob for the backend
+    // This ensures the multipart boundary is correctly set
+    const arrayBuffer = await file.arrayBuffer();
+    const blob = new Blob([arrayBuffer], { type: file.type });
+
+    const outgoingFormData = new FormData();
+    outgoingFormData.append("file", blob, file.name || "upload");
+
+    // Copy any other non-file fields
+    for (const [key, value] of incomingFormData.entries()) {
+      if (key !== "file" && key !== "image" && typeof value === "string") {
+        outgoingFormData.append(key, value);
+      }
+    }
+
+    console.log("Forwarding file to backend:", file.name, file.type, file.size);
+
+    // Forward to the backend
     const backendResponse = await fetch(`${API_BASE_URL}/upload`, {
       method: "POST",
       headers: {
-        ...(authHeader && { Authorization: authHeader })
+        ...(authHeader && { Authorization: authHeader }),
+        // Do NOT set Content-Type — fetch will auto-set the multipart boundary
       },
-      body: formData,
+      body: outgoingFormData,
     });
 
-    // Check if the response is HTML (error page) instead of JSON
     const contentType = backendResponse.headers.get("content-type");
     console.log("Backend response status:", backendResponse.status);
-    console.log("Backend response content-type:", contentType);
 
     if (!backendResponse.ok) {
       let errorMessage = "Upload failed";
@@ -33,9 +58,8 @@ export async function POST(request) {
           console.error("Error parsing backend error response:", parseError);
         }
       } else {
-        // If it's HTML, it's likely a server error page
         const htmlError = await backendResponse.text();
-        console.error("Backend returned HTML instead of JSON:", htmlError);
+        console.error("Backend returned non-JSON response:", htmlError.slice(0, 500));
         errorMessage = `Backend server error (${backendResponse.status})`;
       }
 
@@ -54,8 +78,7 @@ export async function POST(request) {
   } catch (error) {
     console.error("Upload error:", error);
 
-    // More specific error messages
-    if (error.code === "ECONNREFUSED") {
+    if (error.code === "ECONNREFUSED" || error.cause?.code === "ECONNREFUSED") {
       return Response.json(
         {
           message:

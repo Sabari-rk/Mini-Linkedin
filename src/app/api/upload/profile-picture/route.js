@@ -4,21 +4,44 @@ const API_BASE_URL =
 export async function POST(request) {
   try {
     const authHeader = request.headers.get("Authorization");
-    const formData = await request.formData();
 
-    // Forward the request to the backend server
+    // Parse the incoming FormData
+    const incomingFormData = await request.formData();
+    const file = incomingFormData.get("file") || incomingFormData.get("image") || incomingFormData.get("profilePicture");
+
+    if (!file) {
+      return Response.json(
+        { message: "No file provided in the request" },
+        { status: 400 }
+      );
+    }
+
+    // Rebuild FormData with the file as a proper Blob
+    const arrayBuffer = await file.arrayBuffer();
+    const blob = new Blob([arrayBuffer], { type: file.type });
+
+    const outgoingFormData = new FormData();
+    outgoingFormData.append("file", blob, file.name || "profile-picture");
+
+    // Copy any other non-file fields (e.g., firebaseUid)
+    for (const [key, value] of incomingFormData.entries()) {
+      if (key !== "file" && key !== "image" && key !== "profilePicture" && typeof value === "string") {
+        outgoingFormData.append(key, value);
+      }
+    }
+
+    // Forward to the backend
     const backendResponse = await fetch(
       `${API_BASE_URL}/upload/profile-picture`,
       {
         method: "POST",
         headers: {
-          ...(authHeader && { Authorization: authHeader })
+          ...(authHeader && { Authorization: authHeader }),
         },
-        body: formData,
+        body: outgoingFormData,
       }
     );
 
-    // Check if the response is HTML (error page) instead of JSON
     const contentType = backendResponse.headers.get("content-type");
 
     if (!backendResponse.ok) {
@@ -32,9 +55,8 @@ export async function POST(request) {
           console.error("Error parsing backend error response:", parseError);
         }
       } else {
-        // If it's HTML, it's likely a server error page
         const htmlError = await backendResponse.text();
-        console.error("Backend returned HTML instead of JSON:", htmlError);
+        console.error("Backend returned non-JSON response:", htmlError.slice(0, 500));
         errorMessage = `Backend server error (${backendResponse.status})`;
       }
 
@@ -53,8 +75,7 @@ export async function POST(request) {
   } catch (error) {
     console.error("Upload error:", error);
 
-    // More specific error messages
-    if (error.code === "ECONNREFUSED") {
+    if (error.code === "ECONNREFUSED" || error.cause?.code === "ECONNREFUSED") {
       return Response.json(
         { message: "Backend server is not running. Please start the server." },
         { status: 503 }
