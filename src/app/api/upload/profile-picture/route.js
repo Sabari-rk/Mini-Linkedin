@@ -26,7 +26,7 @@ export async function POST(request) {
     // Copy any other non-file fields (e.g., firebaseUid)
     for (const [key, value] of incomingFormData.entries()) {
       if (key !== "file" && key !== "image" && key !== "profilePicture" && typeof value === "string") {
-        outgoingFormData.append(key, value);
+        outgoingFormDatao .append(key, value);
       }
     }
 
