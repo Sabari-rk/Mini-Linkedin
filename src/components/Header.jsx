@@ -1,7 +1,10 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
+import { getSocket, connectSocket } from "@/lib/socket";
 import { Button } from "./Button";
 import { Input } from "./Input";
 import { getInitials } from "@/lib/utils";
@@ -33,8 +36,8 @@ export function Header() {
   const [searchLoading, setSearchLoading] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
-  const [notificationCount, setNotificationCount] = useState(3);
-  const [messageCount, setMessageCount] = useState(2);
+  const [notificationCount, setNotificationCount] = useState(0);
+  const [messageCount, setMessageCount] = useState(0);
   const dropdownRef = useRef(null);
   const searchRef = useRef(null); // Add search ref
 
@@ -45,7 +48,7 @@ export function Header() {
     const fetchCurrentProfile = async () => {
       if (user) {
         try {
-          const response = await fetch(`/api/users/${user.uid}`);
+          const response = await fetchWithAuth(`/api/users/${user.uid}`);
           if (response.ok) {
             const userData = await response.json();
             setCurrentProfile(userData);
@@ -56,7 +59,56 @@ export function Header() {
       }
     };
 
+    const fetchCounts = async () => {
+      if (user) {
+        try {
+          // Fetch unread notifications
+          const notifRes = await fetchWithAuth("/api/notifications");
+          if (notifRes.ok) {
+            const notifs = await notifRes.json();
+            const unread = notifs.filter(n => !n.read).length;
+            setNotificationCount(unread);
+          }
+          
+          // Fetch unread messages
+          const msgRes = await fetchWithAuth("/api/messages/conversations");
+          if (msgRes.ok) {
+            const convos = await msgRes.json();
+            const unreadMsgs = convos.reduce((acc, curr) => acc + (curr.unread || 0), 0);
+            setMessageCount(unreadMsgs);
+          }
+        } catch (error) {
+          console.error("Error fetching counts:", error);
+        }
+      }
+    };
+
     fetchCurrentProfile();
+    fetchCounts();
+  }, [user]);
+
+  // Real-time notifications and messages count
+  useEffect(() => {
+    if (!user) return;
+    
+    connectSocket(user.uid);
+    const socket = getSocket();
+
+    const handleNewNotification = () => {
+      setNotificationCount((prev) => prev + 1);
+    };
+    
+    const handleNewMessage = () => {
+      setMessageCount((prev) => prev + 1);
+    };
+
+    socket.on("new_notification", handleNewNotification);
+    socket.on("receive_message", handleNewMessage);
+
+    return () => {
+      socket.off("new_notification", handleNewNotification);
+      socket.off("receive_message", handleNewMessage);
+    };
   }, [user]);
 
   // Add search functionality
@@ -71,8 +123,7 @@ export function Header() {
 
       setSearchLoading(true);
       try {
-        const response = await fetch(
-          `/api/search?q=${encodeURIComponent(debouncedSearchQuery)}`
+        const response = await fetchWithAuth(`/api/search?q=${encodeURIComponent(debouncedSearchQuery)}`
         );
         if (response.ok) {
           const results = await response.json();

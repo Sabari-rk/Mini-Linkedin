@@ -5,6 +5,7 @@ const API_BASE_URL =
 
 export async function GET(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { searchParams } = new URL(request.url);
     const query = searchParams.get("q");
 
@@ -30,7 +31,11 @@ export async function GET(request) {
       )}`;
       //   console.log("Searching users at:", usersUrl);
 
-      const usersResponse = await fetch(usersUrl);
+      const usersResponse = await fetch(usersUrl, {
+      headers: {
+        ...(authHeader && { Authorization: authHeader })
+      }
+    });
       //   console.log("Users response status:", usersResponse.status);
 
       if (usersResponse.ok) {
@@ -55,7 +60,11 @@ export async function GET(request) {
       )}`;
       //console.log("Searching posts at:", postsUrl);
 
-      const postsResponse = await fetch(postsUrl);
+      const postsResponse = await fetch(postsUrl, {
+      headers: {
+        ...(authHeader && { Authorization: authHeader })
+      }
+    });
       console.log("Posts response status:", postsResponse.status);
 
       if (postsResponse.ok) {

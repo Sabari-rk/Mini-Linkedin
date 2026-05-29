@@ -5,6 +5,7 @@ const API_BASE_URL =
 
 export async function GET(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { id } = params;
 
     console.log("Frontend API route called with ID:", id);
@@ -13,6 +14,7 @@ export async function GET(request, { params }) {
     const response = await fetch(`${API_BASE_URL}/users/${id}`, {
       method: "GET",
       headers: {
+        ...(authHeader && { Authorization: authHeader }),
         "Content-Type": "application/json",
       },
     });
@@ -42,12 +44,14 @@ export async function GET(request, { params }) {
 
 export async function PUT(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { id } = params;
     const body = await request.json();
 
     const response = await fetch(`${API_BASE_URL}/users/${id}`, {
       method: "PUT",
       headers: {
+        ...(authHeader && { Authorization: authHeader }),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),

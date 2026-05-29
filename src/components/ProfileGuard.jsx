@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -14,7 +16,7 @@ export function useProfileGuard() {
       if (!user || loading) return;
 
       try {
-        const response = await fetch(`/api/users/${user.uid}`);
+        const response = await fetchWithAuth(`/api/users/${user.uid}`);
 
         if (response.ok) {
           const userData = await response.json();

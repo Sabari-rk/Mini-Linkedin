@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const Post = require("../models/Post");
 const { v4: uuidv4 } = require("uuid");
+const { verifyToken } = require("../middleware/auth");
 
 // Get all posts or posts by user
 router.get("/", async (req, res) => {
@@ -64,12 +65,16 @@ router.get("/:postId", async (req, res) => {
 });
 
 // Create a new post
-router.post("/", async (req, res) => {
+router.post("/", verifyToken, async (req, res) => {
   try {
     const { content, authorId, authorName, media } = req.body;
 
     if (!content || !authorId || !authorName) {
       return res.status(400).json({ message: "Missing required fields" });
+    }
+    
+    if (req.user.uid !== authorId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     // Generate unique postId
@@ -97,13 +102,17 @@ router.post("/", async (req, res) => {
 });
 
 // Like/Unlike post
-router.post("/:postId/like", async (req, res) => {
+router.post("/:postId/like", verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
     const { userId, userName } = req.body;
 
     if (!userId || !userName) {
       return res.status(400).json({ message: "Missing user information" });
+    }
+    
+    if (req.user.uid !== userId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     const post = await Post.findOne({ postId });
@@ -131,6 +140,33 @@ router.post("/:postId/like", async (req, res) => {
     }
 
     await post.save();
+    
+    // Emit notification for like if not self-like
+    const io = req.app.get("io");
+    if (existingLikeIndex === -1 && post.authorId !== userId) {
+      const Notification = require("../models/Notification");
+      const newNotif = new Notification({
+        recipientId: post.authorId,
+        actorId: userId,
+        actorName: userName,
+        type: "like",
+        text: `${userName} liked your post.`,
+        link: `/post/${post.postId}`
+      });
+      await newNotif.save();
+
+      if (io) {
+        io.to(post.authorId).emit("new_notification", {
+          id: newNotif._id,
+          type: "like",
+          postId: post.postId,
+          byUid: userId,
+          byName: userName,
+          timestamp: newNotif.timestamp
+        });
+      }
+    }
+
     res.json({
       liked: existingLikeIndex === -1,
       likeCount: post.likeCount,
@@ -143,13 +179,17 @@ router.post("/:postId/like", async (req, res) => {
 });
 
 // Add comment to post
-router.post("/:postId/comment", async (req, res) => {
+router.post("/:postId/comment", verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
     const { content, authorId, authorName, authorAvatar } = req.body;
 
     if (!content || !authorId || !authorName) {
       return res.status(400).json({ message: "Missing required fields" });
+    }
+
+    if (req.user.uid !== authorId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     const post = await Post.findOne({ postId });
@@ -170,6 +210,33 @@ router.post("/:postId/comment", async (req, res) => {
 
     // Return the newly added comment with its ID
     const addedComment = post.comments[post.comments.length - 1];
+    
+    // Emit notification for comment if not self-comment
+    const io = req.app.get("io");
+    if (post.authorId !== authorId) {
+      const Notification = require("../models/Notification");
+      const newNotif = new Notification({
+        recipientId: post.authorId,
+        actorId: authorId,
+        actorName: authorName,
+        type: "comment",
+        text: `${authorName} commented on your post.`,
+        link: `/post/${post.postId}`
+      });
+      await newNotif.save();
+
+      if (io) {
+        io.to(post.authorId).emit("new_notification", {
+          id: newNotif._id,
+          type: "comment",
+          postId: post.postId,
+          byUid: authorId,
+          byName: authorName,
+          timestamp: newNotif.timestamp
+        });
+      }
+    }
+
     res.status(201).json({
       comment: addedComment,
       commentCount: post.commentCount,
@@ -181,10 +248,14 @@ router.post("/:postId/comment", async (req, res) => {
 });
 
 // Delete comment
-router.delete("/:postId/comment/:commentId", async (req, res) => {
+router.delete("/:postId/comment/:commentId", verifyToken, async (req, res) => {
   try {
     const { postId, commentId } = req.params;
     const { userId } = req.body;
+    
+    if (req.user.uid !== userId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
+    }
 
     const post = await Post.findOne({ postId });
     if (!post) {
@@ -219,13 +290,17 @@ router.delete("/:postId/comment/:commentId", async (req, res) => {
 });
 
 // Share post
-router.post("/:postId/share", async (req, res) => {
+router.post("/:postId/share", verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
     const { userId, userName } = req.body;
 
     if (!userId || !userName) {
       return res.status(400).json({ message: "Missing user information" });
+    }
+    
+    if (req.user.uid !== userId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     const post = await Post.findOne({ postId });
@@ -298,13 +373,17 @@ router.get("/:postId/comments", async (req, res) => {
 });
 
 // Update/Edit a post
-router.put("/:postId", async (req, res) => {
+router.put("/:postId", verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
     const { userId, content } = req.body;
 
     if (!userId || !content) {
       return res.status(400).json({ message: "Missing required fields" });
+    }
+    
+    if (req.user.uid !== userId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     const post = await Post.findOne({ postId });
@@ -331,10 +410,14 @@ router.put("/:postId", async (req, res) => {
 });
 
 // Delete a post by postId
-router.delete("/:postId", async (req, res) => {
+router.delete("/:postId", verifyToken, async (req, res) => {
   try {
     const { postId } = req.params;
-    const { userId } = req.body;
+    const { userId } = req.body; // Wait, body in DELETE request is sometimes dropped by proxies. But let's leave it as is.
+    // Ensure the token matches the user trying to delete
+    if (req.user.uid !== userId) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
+    }
 
     if (!userId) {
       return res.status(400).json({ message: "User ID is required" });

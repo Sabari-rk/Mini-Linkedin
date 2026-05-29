@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import Link from "next/link";
 import { Card, CardContent } from "./Card";
 import { Button } from "./Button";
@@ -59,7 +61,7 @@ export function PostCard({
     const fetchAuthorProfile = async () => {
       if (post.authorId) {
         try {
-          const response = await fetch(`/api/users/${post.authorId}`);
+          const response = await fetchWithAuth(`/api/users/${post.authorId}`);
           if (response.ok) {
             const userData = await response.json();
             setAuthorProfile(userData);
@@ -77,7 +79,7 @@ export function PostCard({
     const fetchUserProfile = async () => {
       if (user) {
         try {
-          const response = await fetch(`/api/users/${user.uid}`);
+          const response = await fetchWithAuth(`/api/users/${user.uid}`);
           if (response.ok) {
             const userData = await response.json();
             setUserProfile(userData);
@@ -183,7 +185,7 @@ export function PostCard({
     setLikeCount((prev) => (liked ? prev - 1 : prev + 1));
 
     try {
-      const response = await fetch(`/api/posts/${post.postId}/like`, {
+      const response = await fetchWithAuth(`/api/posts/${post.postId}/like`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -229,7 +231,7 @@ export function PostCard({
 
     setLoadingComment(true);
     try {
-      const response = await fetch(`/api/posts/${post.postId}/comment`, {
+      const response = await fetchWithAuth(`/api/posts/${post.postId}/comment`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -268,7 +270,7 @@ export function PostCard({
     if (!user || !post.postId) return;
 
     try {
-      const response = await fetch(`/api/posts/${post.postId}/share`, {
+      const response = await fetchWithAuth(`/api/posts/${post.postId}/share`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -326,8 +328,7 @@ export function PostCard({
     if (!user || !post.postId) return;
 
     try {
-      const response = await fetch(
-        `/api/posts/${post.postId}/comment/${commentId}`,
+      const response = await fetchWithAuth(`/api/posts/${post.postId}/comment/${commentId}`,
         {
           method: "DELETE",
           headers: {
@@ -373,7 +374,7 @@ export function PostCard({
     setLoadingDelete(true);
 
     try {
-      const response = await fetch(`/api/posts/${post.postId}`, {
+      const response = await fetchWithAuth(`/api/posts/${post.postId}`, {
         method: "DELETE",
         headers: {
           "Content-Type": "application/json",
@@ -410,7 +411,7 @@ export function PostCard({
     setLoadingEdit(true);
 
     try {
-      const response = await fetch(`/api/posts/${post.postId}`, {
+      const response = await fetchWithAuth(`/api/posts/${post.postId}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",

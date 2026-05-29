@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "@/context/AuthContext";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
 import { Card, CardContent } from "@/components/Card";
 import { Button } from "@/components/Button";
 import {
@@ -10,7 +11,7 @@ import {
   Video,
   MoreHorizontal,
   Paperclip,
-  Image,
+  Image as ImageIcon,
   Smile,
   ArrowLeft,
   Circle,
@@ -19,115 +20,10 @@ import {
   Plus,
   X,
   File,
+  Loader2,
 } from "lucide-react";
 import Link from "next/link";
-
-// In-memory message store (simulates a real backend)
-const MESSAGE_STORE_KEY = "minilinkedin_messages";
-const CONTACTS_KEY = "minilinkedin_contacts";
-
-function getStoredMessages() {
-  if (typeof window === "undefined") return {};
-  try {
-    return JSON.parse(localStorage.getItem(MESSAGE_STORE_KEY) || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function saveMessages(messages) {
-  if (typeof window === "undefined") return;
-  localStorage.setItem(MESSAGE_STORE_KEY, JSON.stringify(messages));
-}
-
-function getConversationKey(uid1, uid2) {
-  return [uid1, uid2].sort().join("_");
-}
-
-const DEMO_CONTACTS = [
-  {
-    id: "demo_sarah",
-    name: "Sarah Johnson",
-    headline: "Senior Developer at TechCorp",
-    online: true,
-    profilePicture: null,
-    lastMessage: "That sounds great! Let's connect.",
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
-    unread: 2,
-  },
-  {
-    id: "demo_michael",
-    name: "Michael Chen",
-    headline: "Product Manager at StartupXYZ",
-    online: false,
-    profilePicture: null,
-    lastMessage: "Thanks for the recommendation!",
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
-    unread: 0,
-  },
-  {
-    id: "demo_emily",
-    name: "Emily Davis",
-    headline: "UX Designer at DesignStudio",
-    online: true,
-    profilePicture: null,
-    lastMessage: "I'll review the designs and get back to you.",
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
-    unread: 1,
-  },
-  {
-    id: "demo_james",
-    name: "James Wilson",
-    headline: "CTO at Innovate Inc.",
-    online: false,
-    profilePicture: null,
-    lastMessage: "Looking forward to our meeting tomorrow.",
-    lastMessageTime: new Date(Date.now() - 1000 * 60 * 60 * 24).toISOString(),
-    unread: 0,
-  },
-];
-
-const DEMO_MESSAGES = {
-  demo_sarah: [
-    {
-      id: "m1",
-      senderId: "demo_sarah",
-      text: "Hi! I saw your post about React performance optimization. Really insightful!",
-      timestamp: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-      read: true,
-    },
-    {
-      id: "m2",
-      senderId: "me",
-      text: "Thank you! I've been working on some interesting techniques lately.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 25).toISOString(),
-      read: true,
-    },
-    {
-      id: "m3",
-      senderId: "demo_sarah",
-      text: "Would you be open to a quick call to discuss collaboration?",
-      timestamp: new Date(Date.now() - 1000 * 60 * 10).toISOString(),
-      read: true,
-    },
-    {
-      id: "m4",
-      senderId: "demo_sarah",
-      text: "That sounds great! Let's connect.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 5).toISOString(),
-      read: false,
-    },
-  ],
-  demo_emily: [
-    {
-      id: "m5",
-      senderId: "demo_emily",
-      text: "I'll review the designs and get back to you.",
-      timestamp: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
-      read: false,
-    },
-  ],
-};
+import { io } from "socket.io-client";
 
 function getInitials(name) {
   if (!name) return "U";
@@ -151,22 +47,116 @@ function formatMessageTime(timestamp) {
 
 export default function MessagesPage() {
   const { user } = useAuth();
-  const [contacts, setContacts] = useState(DEMO_CONTACTS);
+  const [contacts, setContacts] = useState([]);
   const [selectedContact, setSelectedContact] = useState(null);
   const [messages, setMessages] = useState({});
   const [newMessage, setNewMessage] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [showMobileChat, setShowMobileChat] = useState(false);
   const [sendingFile, setSendingFile] = useState(false);
+  const [loading, setLoading] = useState(true);
+  
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const imageInputRef = useRef(null);
+  const socketRef = useRef(null);
 
+  // Initialize socket connection
   useEffect(() => {
-    // Load stored messages and merge with demo messages
-    const stored = getStoredMessages();
-    setMessages({ ...DEMO_MESSAGES, ...stored });
-  }, []);
+    if (!user) return;
+
+    const API_URL = process.env.NEXT_PUBLIC_API_URL 
+      ? process.env.NEXT_PUBLIC_API_URL.replace("/api", "") 
+      : "http://localhost:5000";
+      
+    socketRef.current = io(API_URL);
+
+    socketRef.current.on("connect", () => {
+      console.log("Connected to socket server");
+      socketRef.current.emit("join", user.uid);
+    });
+
+    socketRef.current.on("receive_message", (msg) => {
+      // Determine which conversation this message belongs to
+      const isFromMe = msg.senderId === user.uid;
+      const conversationId = isFromMe ? msg.receiverId : msg.senderId;
+
+      setMessages((prev) => ({
+        ...prev,
+        [conversationId]: [...(prev[conversationId] || []), msg],
+      }));
+
+      // Update contact list with last message
+      setContacts((prevContacts) => {
+        const updated = prevContacts.map((c) => {
+          if (c.id === conversationId) {
+            return {
+              ...c,
+              lastMessage: msg.text || (msg.file ? "Sent a file" : ""),
+              lastMessageTime: msg.timestamp,
+              unread: (isFromMe || (selectedContact && selectedContact.id === conversationId)) 
+                ? 0 
+                : (c.unread || 0) + 1
+            };
+          }
+          return c;
+        });
+        
+        // Sort contacts by latest message
+        return updated.sort((a, b) => {
+          if (!a.lastMessageTime) return 1;
+          if (!b.lastMessageTime) return -1;
+          return new Date(b.lastMessageTime) - new Date(a.lastMessageTime);
+        });
+      });
+    });
+
+    return () => {
+      if (socketRef.current) socketRef.current.disconnect();
+    };
+  }, [user, selectedContact]);
+
+  // Fetch initial conversations
+  useEffect(() => {
+    const fetchConversations = async () => {
+      if (!user) return;
+      try {
+        const res = await fetchWithAuth("/api/messages/conversations");
+        if (res.ok) {
+          const data = await res.json();
+          setContacts(data);
+        }
+      } catch (error) {
+        console.error("Failed to fetch conversations:", error);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchConversations();
+  }, [user]);
+
+  // Fetch message history when a contact is selected
+  useEffect(() => {
+    const fetchHistory = async () => {
+      if (!selectedContact || !user) return;
+      
+      // If we already loaded messages, maybe don't reload or just refresh?
+      // Let's refresh to ensure we have latest, but show existing ones meanwhile
+      try {
+        const res = await fetchWithAuth(`/api/messages/${selectedContact.id}`);
+        if (res.ok) {
+          const data = await res.json();
+          setMessages((prev) => ({
+            ...prev,
+            [selectedContact.id]: data,
+          }));
+        }
+      } catch (error) {
+        console.error("Failed to fetch history:", error);
+      }
+    };
+    fetchHistory();
+  }, [selectedContact, user]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -175,97 +165,67 @@ export default function MessagesPage() {
   const selectContact = (contact) => {
     setSelectedContact(contact);
     setShowMobileChat(true);
-    // Mark messages as read
+    // Mark messages as read locally
     setContacts((prev) =>
       prev.map((c) => (c.id === contact.id ? { ...c, unread: 0 } : c))
     );
   };
 
   const sendMessage = useCallback(() => {
-    if (!newMessage.trim() || !selectedContact) return;
+    if (!newMessage.trim() || !selectedContact || !user || !socketRef.current) return;
 
-    const msg = {
-      id: `msg_${Date.now()}`,
-      senderId: user?.uid || "me",
-      text: newMessage.trim(),
-      timestamp: new Date().toISOString(),
-      read: false,
-    };
-
-    const key = selectedContact.id;
-    const updated = {
-      ...messages,
-      [key]: [...(messages[key] || []), msg],
-    };
-    setMessages(updated);
-
-    // Update contact last message
-    setContacts((prev) =>
-      prev.map((c) =>
-        c.id === selectedContact.id
-          ? { ...c, lastMessage: msg.text, lastMessageTime: msg.timestamp }
-          : c
-      )
-    );
-
-    // Save to localStorage
-    const stored = getStoredMessages();
-    stored[key] = updated[key];
-    saveMessages(stored);
+    const text = newMessage.trim();
+    
+    // Emit via socket
+    socketRef.current.emit("send_message", {
+      senderId: user.uid,
+      receiverId: selectedContact.id,
+      text: text,
+      file: null
+    });
 
     setNewMessage("");
+  }, [newMessage, selectedContact, user]);
 
-    // Auto-reply for demo
-    if (selectedContact.id.startsWith("demo_")) {
-      setTimeout(() => {
-        const replies = [
-          "That's interesting! Tell me more.",
-          "I appreciate you sharing that.",
-          "Sounds good to me!",
-          "Let's definitely follow up on this.",
-          "Great point! I hadn't thought of it that way.",
-        ];
-        const reply = {
-          id: `reply_${Date.now()}`,
-          senderId: selectedContact.id,
-          text: replies[Math.floor(Math.random() * replies.length)],
-          timestamp: new Date().toISOString(),
-          read: false,
-        };
-        setMessages((prev) => ({
-          ...prev,
-          [key]: [...(prev[key] || []), reply],
-        }));
-      }, 1500);
-    }
-  }, [newMessage, selectedContact, messages, user]);
-
-  const handleFileUpload = (e, type) => {
+  const handleFileUpload = async (e, type) => {
     const file = e.target.files[0];
-    if (!file || !selectedContact) return;
+    if (!file || !selectedContact || !user || !socketRef.current) return;
+    
     setSendingFile(true);
 
-    setTimeout(() => {
-      const msg = {
-        id: `file_${Date.now()}`,
-        senderId: user?.uid || "me",
+    try {
+      // First upload the file
+      const formData = new FormData();
+      formData.append("file", file);
+
+      const res = await fetchWithAuth("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!res.ok) throw new Error("Upload failed");
+      
+      const data = await res.json();
+      
+      // Send file message via socket
+      socketRef.current.emit("send_message", {
+        senderId: user.uid,
+        receiverId: selectedContact.id,
         text: "",
         file: {
-          name: file.name,
-          type: file.type,
-          url: URL.createObjectURL(file),
+          name: data.fileName || file.name,
+          type: data.resourceType === "video" ? "video" : type,
+          url: data.url,
           fileType: type,
-        },
-        timestamp: new Date().toISOString(),
-        read: false,
-      };
-      const key = selectedContact.id;
-      setMessages((prev) => ({
-        ...prev,
-        [key]: [...(prev[key] || []), msg],
-      }));
+        }
+      });
+      
+    } catch (error) {
+      console.error("File upload error:", error);
+      alert("Failed to upload file");
+    } finally {
       setSendingFile(false);
-    }, 800);
+    }
   };
 
   const filteredContacts = contacts.filter((c) =>
@@ -323,46 +283,58 @@ export default function MessagesPage() {
 
               {/* Contact list */}
               <div className="flex-1 overflow-y-auto">
-                {filteredContacts.map((contact) => (
-                  <div
-                    key={contact.id}
-                    onClick={() => selectContact(contact)}
-                    className={`flex items-center p-4 cursor-pointer hover:bg-gray-50 transition-colors border-b border-gray-100 ${
-                      selectedContact?.id === contact.id ? "bg-blue-50" : ""
-                    }`}
-                  >
-                    <div className="relative mr-3">
-                      {contact.profilePicture ? (
-                        <img src={contact.profilePicture} className="w-12 h-12 rounded-full object-cover" alt={contact.name} />
-                      ) : (
-                        <div className="w-12 h-12 rounded-full bg-blue-600 flex items-center justify-center text-white font-semibold">
-                          {getInitials(contact.name)}
-                        </div>
-                      )}
-                      {contact.online && (
-                        <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white" />
-                      )}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
-                        <span className={`text-sm font-semibold text-gray-900 truncate ${contact.unread ? "font-bold" : ""}`}>
-                          {contact.name}
-                        </span>
-                        <span className="text-xs text-gray-400 ml-2 shrink-0">
-                          {formatMessageTime(contact.lastMessageTime)}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs text-gray-500 truncate">{contact.lastMessage}</p>
-                        {contact.unread > 0 && (
-                          <span className="ml-2 bg-blue-600 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center shrink-0">
-                            {contact.unread}
-                          </span>
+                {loading ? (
+                  <div className="flex justify-center p-8">
+                    <Loader2 className="h-6 w-6 animate-spin text-blue-600" />
+                  </div>
+                ) : filteredContacts.length > 0 ? (
+                  filteredContacts.map((contact) => (
+                    <div
+                      key={contact.id}
+                      onClick={() => selectContact(contact)}
+                      className={`flex items-center p-4 cursor-pointer hover:bg-gray-50 transition-colors border-b border-gray-100 ${
+                        selectedContact?.id === contact.id ? "bg-blue-50" : ""
+                      }`}
+                    >
+                      <div className="relative mr-3">
+                        {contact.profilePicture ? (
+                          <img src={contact.profilePicture} className="w-12 h-12 rounded-full object-cover" alt={contact.name} />
+                        ) : (
+                          <div className="w-12 h-12 rounded-full bg-blue-600 flex items-center justify-center text-white font-semibold">
+                            {getInitials(contact.name)}
+                          </div>
+                        )}
+                        {contact.online && (
+                          <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white" />
                         )}
                       </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <span className={`text-sm font-semibold text-gray-900 truncate ${contact.unread ? "font-bold" : ""}`}>
+                            {contact.name}
+                          </span>
+                          <span className="text-xs text-gray-400 ml-2 shrink-0">
+                            {contact.lastMessageTime ? formatMessageTime(contact.lastMessageTime) : ""}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between mt-1">
+                          <p className="text-xs text-gray-500 truncate">
+                            {contact.lastMessage || "Click to start chatting"}
+                          </p>
+                          {contact.unread > 0 && (
+                            <span className="ml-2 bg-blue-600 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center shrink-0">
+                              {contact.unread}
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
+                  ))
+                ) : (
+                  <div className="p-6 text-center text-gray-500 text-sm">
+                    No conversations yet. Connect with people to start chatting!
                   </div>
-                ))}
+                )}
               </div>
             </div>
 
@@ -379,21 +351,21 @@ export default function MessagesPage() {
                       <ArrowLeft className="h-5 w-5 text-gray-600" />
                     </button>
                     <div className="relative mr-3">
-                      <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-semibold text-sm">
-                        {getInitials(selectedContact.name)}
-                      </div>
+                      {selectedContact.profilePicture ? (
+                        <img src={selectedContact.profilePicture} className="w-10 h-10 rounded-full object-cover" alt={selectedContact.name} />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-blue-600 flex items-center justify-center text-white font-semibold text-sm">
+                          {getInitials(selectedContact.name)}
+                        </div>
+                      )}
                       {selectedContact.online && (
                         <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-white" />
                       )}
                     </div>
                     <div className="flex-1">
                       <h3 className="font-semibold text-gray-900">{selectedContact.name}</h3>
-                      <p className="text-xs text-gray-500">
-                        {selectedContact.online ? (
-                          <span className="text-green-600">● Active now</span>
-                        ) : (
-                          "Offline"
-                        )}
+                      <p className="text-xs text-gray-500 truncate">
+                        {selectedContact.headline}
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
@@ -411,16 +383,22 @@ export default function MessagesPage() {
 
                   {/* Messages */}
                   <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
-                    {currentMessages.map((msg) => {
-                      const isMe = msg.senderId === (user?.uid || "me") || msg.senderId === "me";
+                    {currentMessages.length > 0 ? currentMessages.map((msg) => {
+                      const isMe = msg.senderId === user.uid;
                       return (
                         <div
-                          key={msg.id}
+                          key={msg._id || msg.id}
                           className={`flex ${isMe ? "justify-end" : "justify-start"}`}
                         >
                           {!isMe && (
-                            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-semibold mr-2 self-end shrink-0">
-                              {getInitials(selectedContact.name)}
+                            <div className="mr-2 self-end shrink-0">
+                              {selectedContact.profilePicture ? (
+                                <img src={selectedContact.profilePicture} className="w-8 h-8 rounded-full object-cover" />
+                              ) : (
+                                <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-xs font-semibold">
+                                  {getInitials(selectedContact.name)}
+                                </div>
+                              )}
                             </div>
                           )}
                           <div className={`max-w-xs lg:max-w-md`}>
@@ -429,10 +407,10 @@ export default function MessagesPage() {
                                 {msg.file.fileType === "image" ? (
                                   <img src={msg.file.url} alt={msg.file.name} className="max-w-full rounded-lg" style={{ maxHeight: 200 }} />
                                 ) : (
-                                  <div className={`flex items-center gap-2 px-4 py-3 ${isMe ? "bg-blue-600 text-white" : "bg-white text-gray-900"}`}>
+                                  <a href={msg.file.url} target="_blank" rel="noopener noreferrer" className={`flex items-center gap-2 px-4 py-3 ${isMe ? "bg-blue-600 text-white hover:bg-blue-700" : "bg-white text-gray-900 hover:bg-gray-50"} transition-colors cursor-pointer`}>
                                     <File className="h-5 w-5 shrink-0" />
                                     <span className="text-sm truncate">{msg.file.name}</span>
-                                  </div>
+                                  </a>
                                 )}
                               </div>
                             ) : (
@@ -457,7 +435,12 @@ export default function MessagesPage() {
                           </div>
                         </div>
                       );
-                    })}
+                    }) : (
+                      <div className="flex flex-col items-center justify-center h-full text-gray-400">
+                        <p className="text-sm">No messages yet.</p>
+                        <p className="text-xs">Send a message to start the conversation!</p>
+                      </div>
+                    )}
                     {sendingFile && (
                       <div className="flex justify-end">
                         <div className="bg-blue-100 rounded-2xl px-4 py-2 text-sm text-blue-600 animate-pulse">
@@ -492,7 +475,7 @@ export default function MessagesPage() {
                           onClick={() => imageInputRef.current?.click()}
                           title="Send image/video"
                         >
-                          <Image className="h-5 w-5" />
+                          <ImageIcon className="h-5 w-5" />
                         </Button>
                         <Button
                           size="sm"

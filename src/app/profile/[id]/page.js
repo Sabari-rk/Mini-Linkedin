@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
@@ -40,7 +42,7 @@ export default function ProfilePage() {
   useEffect(() => {
     const fetchProfile = async () => {
       try {
-        const response = await fetch(`/api/users/${params.id}`);
+        const response = await fetchWithAuth(`/api/users/${params.id}`);
         if (response.ok) {
           const userData = await response.json();
           setProfile(userData);
@@ -79,7 +81,7 @@ export default function ProfilePage() {
 
   const handleSave = async () => {
     try {
-      const response = await fetch(`/api/users/${user.uid}`, {
+      const response = await fetchWithAuth(`/api/users/${user.uid}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
@@ -122,7 +124,7 @@ export default function ProfilePage() {
       const formDataObj = new FormData();
       formDataObj.append("profilePicture", file);
 
-      const response = await fetch("/api/upload/profile-picture", {
+      const response = await fetchWithAuth("/api/upload/profile-picture", {
         method: "POST",
         body: formDataObj,
       });

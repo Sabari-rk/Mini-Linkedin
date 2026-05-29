@@ -19,6 +19,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
+import { getSocket, connectSocket } from "@/lib/socket";
 
 const NOTIFICATION_TYPES = {
   like: { icon: ThumbsUp, color: "text-blue-600", bg: "bg-blue-100" },
@@ -148,49 +149,106 @@ function formatTime(timestamp) {
 
 export default function NotificationsPage() {
   const { user } = useAuth();
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const [notifications, setNotifications] = useState([]);
   const [filter, setFilter] = useState("all");
   const [connectionActions, setConnectionActions] = useState({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const fetchNotifications = async () => {
+    if (!user) return;
+    try {
+      const { fetchWithAuth } = await import("@/lib/fetchWithAuth");
+      const res = await fetchWithAuth("/api/notifications");
+      if (res.ok) {
+        const data = await res.json();
+        setNotifications(data);
+      }
+    } catch (error) {
+      console.error("Failed to fetch notifications:", error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchNotifications();
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    
+    connectSocket(user.uid);
+    const socket = getSocket();
+
+    const handleNewNotification = (data) => {
+      setNotifications((prev) => [
+        {
+          id: `n_${Date.now()}`,
+          type: data.type,
+          text: data.type === 'like' 
+            ? `${data.byName || 'Someone'} liked your post.` 
+            : `${data.byName || 'Someone'} commented on your post.`,
+          time: data.timestamp || new Date().toISOString(),
+          read: false,
+          avatar: null,
+          actorName: data.byName || "User",
+          link: `/post/${data.postId}`,
+        },
+        ...prev,
+      ]);
+    };
+
+    socket.on("new_notification", handleNewNotification);
+
+    return () => {
+      socket.off("new_notification", handleNewNotification);
+    };
+  }, [user]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
-  const markAllRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  const markAllRead = async () => {
+    try {
+      const { fetchWithAuth } = await import("@/lib/fetchWithAuth");
+      await fetchWithAuth("/api/notifications/read-all", { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+    } catch (error) {
+      console.error("Failed to mark all as read:", error);
+    }
   };
 
-  const markRead = (id) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
-    );
+  const markRead = async (id) => {
+    try {
+      const { fetchWithAuth } = await import("@/lib/fetchWithAuth");
+      await fetchWithAuth(`/api/notifications/${id}/read`, { method: "PATCH" });
+      setNotifications((prev) =>
+        prev.map((n) => (n._id === id || n.id === id ? { ...n, read: true } : n))
+      );
+    } catch (error) {
+      console.error("Failed to mark as read:", error);
+    }
   };
 
-  const dismissNotification = (id) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  const dismissNotification = async (id) => {
+    try {
+      const { fetchWithAuth } = await import("@/lib/fetchWithAuth");
+      await fetchWithAuth(`/api/notifications/${id}`, { method: "DELETE" });
+      setNotifications((prev) => prev.filter((n) => n._id !== id && n.id !== id));
+    } catch (error) {
+      console.error("Failed to delete notification:", error);
+    }
   };
 
-  const handleConnectionAction = (notifId, action) => {
+  const handleConnectionAction = async (notifId, action) => {
     setConnectionActions((prev) => ({ ...prev, [notifId]: action }));
-    markRead(notifId);
+    await markRead(notifId);
+    // Note: To actually accept the connection, you would hit the users connection-response endpoint.
+    // In NetworkPage this is handled fully. Here we just mark the notification as addressed visually.
   };
 
   const refreshNotifications = () => {
     setLoading(true);
-    setTimeout(() => {
-      // Add a new simulated notification
-      const newNotif = {
-        id: `n_${Date.now()}`,
-        type: "like",
-        text: "Someone just liked your latest post!",
-        time: new Date().toISOString(),
-        read: false,
-        avatar: null,
-        actorName: "A new user",
-        link: "/",
-      };
-      setNotifications((prev) => [newNotif, ...prev]);
-      setLoading(false);
-    }, 1000);
+    fetchNotifications();
   };
 
   const filteredNotifications = notifications.filter((n) => {
@@ -276,26 +334,31 @@ export default function NotificationsPage() {
         {/* Notifications list */}
         <Card>
           <CardContent className="p-0">
-            {filteredNotifications.length === 0 ? (
+            {loading ? (
+              <div className="py-16 text-center">
+                <p className="text-gray-500">Loading notifications...</p>
+              </div>
+            ) : filteredNotifications.length === 0 ? (
               <div className="py-16 text-center text-gray-400">
                 <Bell className="h-12 w-12 mx-auto mb-3 opacity-40" />
                 <p className="text-lg font-medium">No notifications</p>
-                <p className="text-sm mt-1">You're all caught up!</p>
+                <p className="text-sm mt-1">You&apos;re all caught up!</p>
               </div>
             ) : (
               <div className="divide-y divide-gray-100">
                 {filteredNotifications.map((notif) => {
                   const typeConfig = NOTIFICATION_TYPES[notif.type] || NOTIFICATION_TYPES.post;
                   const Icon = typeConfig.icon;
-                  const action = connectionActions[notif.id];
+                  const nId = notif._id || notif.id;
+                  const action = connectionActions[nId];
 
                   return (
                     <div
-                      key={notif.id}
+                      key={nId}
                       className={`flex items-start gap-3 p-4 transition-colors hover:bg-gray-50 cursor-pointer relative group ${
                         !notif.read ? "bg-blue-50 hover:bg-blue-50/80" : ""
                       }`}
-                      onClick={() => markRead(notif.id)}
+                      onClick={() => markRead(nId)}
                     >
                       {/* Avatar with type icon */}
                       <div className="relative shrink-0">
@@ -324,7 +387,7 @@ export default function NotificationsPage() {
                               className="bg-blue-600 text-white text-xs h-8 px-4"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleConnectionAction(notif.id, "accepted");
+                                handleConnectionAction(nId, "accepted");
                               }}
                             >
                               Accept
@@ -335,7 +398,7 @@ export default function NotificationsPage() {
                               className="text-xs h-8 px-4"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleConnectionAction(notif.id, "declined");
+                                handleConnectionAction(nId, "declined");
                               }}
                             >
                               Decline
@@ -361,7 +424,7 @@ export default function NotificationsPage() {
                         className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-full hover:bg-gray-200"
                         onClick={(e) => {
                           e.stopPropagation();
-                          dismissNotification(notif.id);
+                          dismissNotification(nId);
                         }}
                       >
                         <X className="h-3 w-3 text-gray-400" />

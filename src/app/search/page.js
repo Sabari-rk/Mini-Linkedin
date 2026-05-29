@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Header } from "@/components/Header";
@@ -46,8 +48,7 @@ function SearchPageContent() {
 
     setLoading(true);
     try {
-      const response = await fetch(
-        `/api/search?q=${encodeURIComponent(query)}`
+      const response = await fetchWithAuth(`/api/search?q=${encodeURIComponent(query)}`
       );
       if (response.ok) {
         const results = await response.json();

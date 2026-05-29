@@ -3,6 +3,7 @@ const API_BASE_URL =
 
 export async function POST(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     console.log("Frontend upload API route hit");
     const formData = await request.formData();
     console.log("Formdata received, forwarding to backend...");
@@ -10,6 +11,9 @@ export async function POST(request) {
     // Forward the request to the backend server
     const backendResponse = await fetch(`${API_BASE_URL}/upload`, {
       method: "POST",
+      headers: {
+        ...(authHeader && { Authorization: authHeader })
+      },
       body: formData,
     });
 

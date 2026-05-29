@@ -1,6 +1,7 @@
 const express = require("express");
 const router = express.Router();
 const User = require("../models/User");
+const { verifyToken } = require("../middleware/auth");
 
 // ─── Health / Test ──────────────────────────────────────────────────────────
 
@@ -65,12 +66,16 @@ router.get("/:firebaseUid", async (req, res) => {
 
 // ─── Create or update user profile ──────────────────────────────────────────
 
-router.post("/", async (req, res) => {
+router.post("/", verifyToken, async (req, res) => {
   try {
     const { firebaseUid, email, name, bio, headline, profilePicture, location, website } = req.body;
 
     if (!firebaseUid || !email) {
       return res.status(400).json({ message: "firebaseUid and email are required" });
+    }
+    
+    if (req.user.uid !== firebaseUid) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
     }
 
     let user = await User.findOne({ firebaseUid });
@@ -107,9 +112,13 @@ router.post("/", async (req, res) => {
 
 // ─── Complete profile ────────────────────────────────────────────────────────
 
-router.post("/complete-profile", async (req, res) => {
+router.post("/complete-profile", verifyToken, async (req, res) => {
   try {
     const { firebaseUid, name, headline, bio, profilePicture, location, website } = req.body;
+    
+    if (req.user.uid !== firebaseUid) {
+      return res.status(403).json({ message: "Forbidden: User ID does not match token" });
+    }
 
     if (!name || !headline || !bio || !profilePicture) {
       return res.status(400).json({
@@ -137,9 +146,14 @@ router.post("/complete-profile", async (req, res) => {
 
 // ─── Update user profile ─────────────────────────────────────────────────────
 
-router.put("/:firebaseUid", async (req, res) => {
+router.put("/:firebaseUid", verifyToken, async (req, res) => {
   try {
     const { firebaseUid } = req.params;
+    
+    // Ensure the token matches the user being updated
+    if (req.user.uid !== firebaseUid) {
+      return res.status(403).json({ message: "Forbidden: Cannot update another user's profile" });
+    }
     const allowedUpdates = ["name", "bio", "headline", "profilePicture", "location", "website", "isProfileComplete"];
     const updates = req.body;
 
@@ -160,10 +174,15 @@ router.put("/:firebaseUid", async (req, res) => {
 // ─── Connections ─────────────────────────────────────────────────────────────
 
 // Send a connection request
-router.post("/:firebaseUid/connect", async (req, res) => {
+router.post("/:firebaseUid/connect", verifyToken, async (req, res) => {
   try {
     const { firebaseUid } = req.params;       // target user
     const { fromUid } = req.body;             // requester
+
+    // Ensure the token matches the requester
+    if (req.user.uid !== fromUid) {
+      return res.status(403).json({ message: "Forbidden: Sender ID does not match token" });
+    }
 
     if (firebaseUid === fromUid) {
       return res.status(400).json({ message: "Cannot connect to yourself" });
@@ -182,6 +201,35 @@ router.post("/:firebaseUid/connect", async (req, res) => {
     targetUser.connectionRequests.push(fromUid);
     await targetUser.save();
 
+    const io = req.app.get("io");
+    const Notification = require("../models/Notification");
+    
+    // Find requester to get their name
+    const requester = await User.findOne({ firebaseUid: fromUid });
+    const requesterName = requester ? requester.name : "Someone";
+
+    const newNotif = new Notification({
+      recipientId: firebaseUid,
+      actorId: fromUid,
+      actorName: requesterName,
+      type: "connection_request",
+      text: `${requesterName} sent you a connection request.`,
+      link: "/network",
+      actionable: true,
+      actionType: "connection_request"
+    });
+    await newNotif.save();
+
+    if (io) {
+      io.to(firebaseUid).emit("new_connection_request", { fromUid });
+      io.to(firebaseUid).emit("new_notification", {
+        id: newNotif._id,
+        type: "connection_request",
+        byName: requesterName,
+        timestamp: newNotif.timestamp
+      });
+    }
+
     res.json({ message: "Connection request sent" });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -189,10 +237,15 @@ router.post("/:firebaseUid/connect", async (req, res) => {
 });
 
 // Accept or decline a connection request
-router.post("/:firebaseUid/connection-response", async (req, res) => {
+router.post("/:firebaseUid/connection-response", verifyToken, async (req, res) => {
   try {
     const { firebaseUid } = req.params;   // user responding
     const { fromUid, accept } = req.body;
+
+    // Ensure the token matches the user responding
+    if (req.user.uid !== firebaseUid) {
+      return res.status(403).json({ message: "Forbidden: Cannot respond for another user" });
+    }
 
     const user = await User.findOne({ firebaseUid });
     if (!user) return res.status(404).json({ message: "User not found" });
@@ -212,6 +265,31 @@ router.post("/:firebaseUid/connection-response", async (req, res) => {
     }
 
     await user.save();
+
+    const io = req.app.get("io");
+    if (accept) {
+      const Notification = require("../models/Notification");
+      const newNotif = new Notification({
+        recipientId: fromUid,
+        actorId: firebaseUid,
+        actorName: user.name,
+        type: "connection_accepted",
+        text: `${user.name} accepted your connection request.`,
+        link: "/network"
+      });
+      await newNotif.save();
+
+      if (io) {
+        io.to(fromUid).emit("connection_accepted", { byUid: firebaseUid });
+        io.to(fromUid).emit("new_notification", {
+          id: newNotif._id,
+          type: "connection_accepted",
+          byName: user.name,
+          timestamp: newNotif.timestamp
+        });
+      }
+    }
+
     res.json({ message: accept ? "Connection accepted" : "Connection declined" });
   } catch (error) {
     res.status(500).json({ message: error.message });
@@ -219,9 +297,14 @@ router.post("/:firebaseUid/connection-response", async (req, res) => {
 });
 
 // Remove a connection
-router.delete("/:firebaseUid/connect/:targetUid", async (req, res) => {
+router.delete("/:firebaseUid/connect/:targetUid", verifyToken, async (req, res) => {
   try {
     const { firebaseUid, targetUid } = req.params;
+    
+    // Ensure the token matches the user removing the connection
+    if (req.user.uid !== firebaseUid) {
+      return res.status(403).json({ message: "Forbidden: Cannot modify another user's connections" });
+    }
 
     const user = await User.findOne({ firebaseUid });
     const targetUser = await User.findOne({ firebaseUid: targetUid });

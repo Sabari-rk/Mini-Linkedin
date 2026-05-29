@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useEffect, useState } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter, usePathname } from "next/navigation";
@@ -30,7 +32,7 @@ export function ProfileCompletionWrapper({ children }) {
 
   const checkProfileCompletion = async () => {
     try {
-      const response = await fetch(`/api/users/${user.uid}`);
+      const response = await fetchWithAuth(`/api/users/${user.uid}`);
       if (response.ok) {
         const userData = await response.json();
         setProfileComplete(userData.isProfileComplete);

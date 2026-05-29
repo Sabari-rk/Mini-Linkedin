@@ -5,11 +5,13 @@ const API_BASE_URL =
 
 export async function POST(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const body = await request.json();
 
     const response = await fetch(`${API_BASE_URL}/users`, {
       method: "POST",
       headers: {
+        ...(authHeader && { Authorization: authHeader }),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),

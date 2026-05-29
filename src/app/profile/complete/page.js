@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { useRouter } from "next/navigation";
@@ -75,7 +77,7 @@ export default function ProfileCompletionPage() {
       formDataObj.append("profilePicture", file);
 
       console.log("Sending request to /api/upload/profile-picture");
-      const response = await fetch("/api/upload/profile-picture", {
+      const response = await fetchWithAuth("/api/upload/profile-picture", {
         method: "POST",
         body: formDataObj,
       });
@@ -147,7 +149,7 @@ export default function ProfileCompletionPage() {
     }
 
     try {
-      const response = await fetch("/api/users/complete-profile", {
+      const response = await fetchWithAuth("/api/users/complete-profile", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

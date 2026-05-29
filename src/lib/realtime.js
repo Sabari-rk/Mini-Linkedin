@@ -1,3 +1,4 @@
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
 // Real-time updates using Server-Sent Events
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
@@ -33,7 +34,7 @@ export function closeEventSource(eventSource) {
 export function createPollingInterval(postId, onUpdate, interval = 5000) {
   const pollPost = async () => {
     try {
-      const response = await fetch(`/api/posts/${postId}`);
+      const response = await fetchWithAuth(`/api/posts/${postId}`);
       if (response.ok) {
         const post = await response.json();
         onUpdate(post);

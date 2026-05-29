@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { PostCard } from "@/components/PostCard";
@@ -19,7 +21,7 @@ export default function PostPage({ params }) {
   useEffect(() => {
     const fetchPost = async () => {
       try {
-        const response = await fetch(`/api/posts/${params.postId}`);
+        const response = await fetchWithAuth(`/api/posts/${params.postId}`);
 
         if (response.ok) {
           const postData = await response.json();

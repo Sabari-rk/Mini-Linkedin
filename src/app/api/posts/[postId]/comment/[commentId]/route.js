@@ -5,6 +5,7 @@ const API_BASE_URL =
 
 export async function DELETE(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { postId, commentId } = params;
     const body = await request.json();
 
@@ -13,6 +14,7 @@ export async function DELETE(request, { params }) {
       {
         method: "DELETE",
         headers: {
+        ...(authHeader && { Authorization: authHeader }),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

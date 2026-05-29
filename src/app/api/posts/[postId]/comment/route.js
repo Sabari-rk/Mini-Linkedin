@@ -5,12 +5,14 @@ const API_BASE_URL =
 
 export async function POST(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { postId } = params;
     const body = await request.json();
 
     const response = await fetch(`${API_BASE_URL}/posts/${postId}/comment`, {
       method: "POST",
       headers: {
+        ...(authHeader && { Authorization: authHeader }),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
@@ -36,9 +38,14 @@ export async function POST(request, { params }) {
 
 export async function GET(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { postId } = params;
 
-    const response = await fetch(`${API_BASE_URL}/posts/${postId}/comments`);
+    const response = await fetch(`${API_BASE_URL}/posts/${postId}/comments`, {
+      headers: {
+        ...(authHeader && { Authorization: authHeader })
+      }
+    });
     const data = await response.json();
 
     if (!response.ok) {
@@ -59,6 +66,7 @@ export async function GET(request, { params }) {
 
 export async function DELETE(request, { params }) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { postId } = params;
     const body = await request.json();
     const { commentId } = body;
@@ -68,6 +76,7 @@ export async function DELETE(request, { params }) {
       {
         method: "DELETE",
         headers: {
+        ...(authHeader && { Authorization: authHeader }),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

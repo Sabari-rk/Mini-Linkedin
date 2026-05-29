@@ -3,6 +3,7 @@ const API_BASE_URL =
 
 export async function POST(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const formData = await request.formData();
 
     // Forward the request to the backend server
@@ -10,6 +11,9 @@ export async function POST(request) {
       `${API_BASE_URL}/upload/profile-picture`,
       {
         method: "POST",
+        headers: {
+          ...(authHeader && { Authorization: authHeader })
+        },
         body: formData,
       }
     );

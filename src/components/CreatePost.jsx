@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { useAuth } from "@/context/AuthContext";
 import { Card, CardContent } from "./Card";
@@ -26,7 +28,7 @@ export function CreatePost({ onPostCreated }) {
     const fetchUserProfile = async () => {
       if (user) {
         try {
-          const response = await fetch(`/api/users/${user.uid}`);
+          const response = await fetchWithAuth(`/api/users/${user.uid}`);
           if (response.ok) {
             const userData = await response.json();
             setUserProfile(userData);
@@ -63,7 +65,7 @@ export function CreatePost({ onPostCreated }) {
         resourceType: item.resourceType,
       }));
 
-      const response = await fetch("/api/posts", {
+      const response = await fetchWithAuth("/api/posts", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -117,7 +119,7 @@ export function CreatePost({ onPostCreated }) {
             const formData = new FormData();
             formData.append("file", file);
 
-            const response = await fetch("/api/upload", {
+            const response = await fetchWithAuth("/api/upload", {
               method: "POST",
               body: formData,
             });

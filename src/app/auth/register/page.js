@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import {
   createUserWithEmailAndPassword,
@@ -43,7 +45,7 @@ export default function RegisterPage() {
 
   const createUserProfile = async (user) => {
     try {
-      await fetch("/api/users", {
+      await fetchWithAuth("/api/users", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

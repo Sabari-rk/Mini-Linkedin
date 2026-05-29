@@ -2,6 +2,13 @@ const express = require("express");
 const router = express.Router();
 const multer = require("multer");
 const cloudinary = require("../config/cloudinary");
+const https = require("https");
+const { verifyToken } = require("../middleware/auth");
+
+const cloudinaryAgent = new https.Agent({
+  timeout: 120000,
+  keepAlive: true,
+});
 
 // Test endpoint - this should already exist
 router.get("/test", (req, res) => {
@@ -70,7 +77,7 @@ const handleMulterError = (error, req, res, next) => {
 };
 
 // General file upload endpoint
-router.post("/", upload.single("file"), handleMulterError, async (req, res) => {
+router.post("/", verifyToken, upload.single("file"), handleMulterError, async (req, res) => {
   try {
     console.log("General file upload endpoint hit");
     console.log("File received:", req.file ? "Yes" : "No");
@@ -88,6 +95,7 @@ router.post("/", upload.single("file"), handleMulterError, async (req, res) => {
 
     let uploadOptions = {
       folder: "mini-linkedin/posts",
+      agent: cloudinaryAgent,
     };
 
     // Determine resource type and folder based on file type
@@ -163,6 +171,7 @@ const profileUpload = multer({
 // Upload profile picture
 router.post(
   "/profile-picture",
+  verifyToken,
   profileUpload.single("profilePicture"),
   handleMulterError,
   async (req, res) => {
@@ -193,6 +202,7 @@ router.post(
                 { width: 400, height: 400, crop: "fill", gravity: "face" },
                 { quality: "auto", fetch_format: "auto" },
               ],
+              agent: cloudinaryAgent,
             },
             (error, result) => {
               if (error) {
@@ -224,6 +234,7 @@ router.post(
 // Upload post images
 router.post(
   "/post-image",
+  verifyToken,
   profileUpload.single("postImage"),
   handleMulterError,
   async (req, res) => {
@@ -243,6 +254,7 @@ router.post(
                 { width: 1200, height: 630, crop: "limit" },
                 { quality: "auto", fetch_format: "auto" },
               ],
+              agent: cloudinaryAgent,
             },
             (error, result) => {
               if (error) reject(error);

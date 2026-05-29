@@ -3,6 +3,7 @@ const API_BASE_URL =
 
 export async function POST(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const body = await request.json();
 
     const response = await fetch(
@@ -10,6 +11,7 @@ export async function POST(request) {
       {
         method: "POST",
         headers: {
+        ...(authHeader && { Authorization: authHeader }),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),
@@ -31,6 +33,7 @@ export async function POST(request) {
 
 export async function PUT(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { pathname } = new URL(request.url);
     const firebaseUid = pathname.split("/").pop();
     const body = await request.json();
@@ -40,6 +43,7 @@ export async function PUT(request) {
       {
         method: "PUT",
         headers: {
+        ...(authHeader && { Authorization: authHeader }),
           "Content-Type": "application/json",
         },
         body: JSON.stringify(body),

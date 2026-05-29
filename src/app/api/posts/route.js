@@ -5,6 +5,7 @@ const API_BASE_URL =
 
 export async function GET(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get("userId");
 
@@ -12,7 +13,11 @@ export async function GET(request) {
       ? `${API_BASE_URL}/posts?userId=${userId}`
       : `${API_BASE_URL}/posts`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, {
+      headers: {
+        ...(authHeader && { Authorization: authHeader })
+      }
+    });
     const posts = await response.json();
 
     return NextResponse.json(posts);
@@ -26,11 +31,13 @@ export async function GET(request) {
 
 export async function POST(request) {
   try {
+    const authHeader = request.headers.get("Authorization");
     const body = await request.json();
 
     const response = await fetch(`${API_BASE_URL}/posts`, {
       method: "POST",
       headers: {
+        ...(authHeader && { Authorization: authHeader }),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),

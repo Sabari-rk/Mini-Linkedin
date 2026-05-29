@@ -2,9 +2,12 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const path = require("path");
+const http = require("http");
+const { Server } = require("socket.io");
 require("dotenv").config();
 
 const app = express();
+const server = http.createServer(app);
 const PORT = process.env.PORT || 5000;
 
 // Enhanced CORS configuration for production
@@ -12,6 +15,52 @@ const PORT = process.env.PORT || 5000;
 const allowedOrigins = process.env.ALLOWED_ORIGINS
   ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
   : ["http://localhost:3000"];
+
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ["GET", "POST"],
+  },
+});
+
+app.set("io", io);
+
+// Socket.io connection handling
+io.on("connection", (socket) => {
+  console.log("User connected:", socket.id);
+
+  // User joins their own room based on their uid to receive direct messages
+  socket.on("join", (uid) => {
+    socket.join(uid);
+    console.log(`User ${uid} joined room`);
+  });
+
+  socket.on("send_message", async (data) => {
+    try {
+      const Message = require("./models/Message");
+      const { senderId, receiverId, text, file } = data;
+      
+      const newMsg = new Message({
+        senderId,
+        receiverId,
+        text,
+        file
+      });
+      await newMsg.save();
+
+      // Emit to receiver's room
+      io.to(receiverId).emit("receive_message", newMsg);
+      // Also emit back to sender (in case they have multiple tabs open)
+      io.to(senderId).emit("receive_message", newMsg);
+    } catch (error) {
+      console.error("Error saving/sending message:", error);
+    }
+  });
+
+  socket.on("disconnect", () => {
+    console.log("User disconnected:", socket.id);
+  });
+});
 
 app.use(
   cors({
@@ -120,6 +169,16 @@ try {
   const uploadRouter = require("./routes/upload");
   console.log("Upload router loaded successfully");
 
+  // Load messages router
+  console.log("Loading messages router...");
+  const messagesRouter = require("./routes/messages");
+  console.log("Messages router loaded successfully");
+
+  // Load notifications router
+  console.log("Loading notifications router...");
+  const notificationsRouter = require("./routes/notifications");
+  console.log("Notifications router loaded successfully");
+
   // Register routes
   console.log("Registering routes...");
   app.use("/api/users", usersRouter);
@@ -130,6 +189,12 @@ try {
 
   app.use("/api/upload", uploadRouter);
   console.log("Upload routes registered at /api/upload");
+  
+  app.use("/api/messages", messagesRouter);
+  console.log("Messages routes registered at /api/messages");
+
+  app.use("/api/notifications", notificationsRouter);
+  console.log("Notifications routes registered at /api/notifications");
 
   console.log("All routes loaded and registered successfully");
 
@@ -205,8 +270,8 @@ process.on("SIGINT", async () => {
 connectDB();
 
 // Start server
-const server = app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server running on port ${PORT}`);
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`Server & Socket.io running on port ${PORT}`);
   console.log(`Environment: ${process.env.NODE_ENV || "development"}`);
   console.log(`Health check available at: http://localhost:${PORT}/health`);
 });

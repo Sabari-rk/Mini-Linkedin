@@ -1,4 +1,6 @@
 "use client";
+import { fetchWithAuth } from "@/lib/fetchWithAuth";
+
 import { useState, useEffect } from "react";
 import { signInWithEmailAndPassword, signInWithPopup } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
@@ -28,7 +30,7 @@ export default function LoginPage() {
 
   const checkUserProfileAndRedirect = async (firebaseUser) => {
     try {
-      const response = await fetch(`/api/users/${firebaseUser.uid}`);
+      const response = await fetchWithAuth(`/api/users/${firebaseUser.uid}`);
 
       if (response.ok) {
         const userData = await response.json();
@@ -96,7 +98,7 @@ export default function LoginPage() {
 
       // For Google sign-in, try to create/update user profile first
       try {
-        await fetch("/api/users", {
+        await fetchWithAuth("/api/users", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
