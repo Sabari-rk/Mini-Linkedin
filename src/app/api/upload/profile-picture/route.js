@@ -21,7 +21,7 @@ export async function POST(request) {
     const blob = new Blob([arrayBuffer], { type: file.type });
 
     const outgoingFormData = new FormData();
-    outgoingFormData.append("file", blob, file.name || "profile-picture");
+    outgoingFormData.append("profilePicture", blob, file.name || "profile-picture");
 
     // Copy any other non-file fields (e.g., firebaseUid)
     for (const [key, value] of incomingFormData.entries()) {
